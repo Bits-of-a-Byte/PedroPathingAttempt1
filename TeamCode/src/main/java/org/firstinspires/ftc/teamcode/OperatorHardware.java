@@ -48,7 +48,7 @@ final class OperatorHardware {
         // Flip an individual direction here if its positive power moves away from the launcher.
         frontIntake.setDirection(DcMotorSimple.Direction.FORWARD);
         backIntake.setDirection(DcMotorSimple.Direction.FORWARD);
-        launcher.setDirection(DcMotorSimple.Direction.FORWARD);
+        launcher.setDirection(DcMotorSimple.Direction.REVERSE);
         frontTransfer.setDirection(DcMotorSimple.Direction.FORWARD);
         frontMiddleTransfer.setDirection(DcMotorSimple.Direction.FORWARD);
         backTransfer.setDirection(DcMotorSimple.Direction.FORWARD);
