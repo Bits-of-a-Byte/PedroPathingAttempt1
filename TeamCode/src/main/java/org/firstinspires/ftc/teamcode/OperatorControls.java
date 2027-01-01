@@ -2,9 +2,10 @@ package org.firstinspires.ftc.teamcode;
 
 /** Gamepad 2 mechanism decisions, separate from hardware so overrides can be tested. */
 final class OperatorControls {
-    static final double INTAKE_POWER = 1.0;
+    static final double INTAKE_POWER = .8;
+    static final double INTAKE_POWER1 = .8;
     static final double TRANSFER_POWER = 1.0;
-    static final double LAUNCHER_POWER = 0.8;
+    static final double LAUNCHER_TARGET_RPM = 2800;
     private static final double TRIGGER_DEADBAND = 0.05;
 
     enum GateCommand { NONE, DEPLOY, STOW }
@@ -13,22 +14,35 @@ final class OperatorControls {
         boolean frontBumper, backBumper;
         double frontTrigger, backTrigger;
         boolean toggleLauncher, feed, stopAll;
+        boolean universalTransferForward, universalTransferReverse;
         boolean deployGates, stowGates;
     }
 
     static final class Output {
         final double frontIntake, backIntake;
         final double frontTransfers, backTransfers;
-        final double launcher, middleTransfer;
+        // Physical middle servos: maxmft and maxmbt, separate from the outer transfers.
+        final double frontMiddleTransfer, backMiddleTransfer;
+        final double launcherRpm, middleTransfer;
         final GateCommand gates;
 
         Output(double frontIntake, double backIntake, double frontTransfers,
-               double backTransfers, double launcher, double middleTransfer, GateCommand gates) {
+               double backTransfers, double launcherRpm, double middleTransfer, GateCommand gates) {
+            // Preserve the existing swapped pairs for autonomous and individual commands.
+            this(frontIntake, backIntake, frontTransfers, backTransfers,
+                    backTransfers, frontTransfers, launcherRpm, middleTransfer, gates);
+        }
+
+        Output(double frontIntake, double backIntake, double frontTransfers,
+               double backTransfers, double frontMiddleTransfer, double backMiddleTransfer,
+               double launcherRpm, double middleTransfer, GateCommand gates) {
             this.frontIntake = frontIntake;
             this.backIntake = backIntake;
             this.frontTransfers = frontTransfers;
             this.backTransfers = backTransfers;
-            this.launcher = launcher;
+            this.frontMiddleTransfer = frontMiddleTransfer;
+            this.backMiddleTransfer = backMiddleTransfer;
+            this.launcherRpm = launcherRpm;
             this.middleTransfer = middleTransfer;
             this.gates = gates;
         }
@@ -85,17 +99,50 @@ final class OperatorControls {
 
         double front = intakeCommand(frontIntakeEnabled, input.frontTrigger);
         double back = intakeCommand(backIntakeEnabled, input.backTrigger);
+        double frontTransfers = intakeTransferPower(front);
+        double backTransfers = intakeTransferPower(back);
+        double frontMiddle = backTransfers; // maxmft normally follows RB/RT.
+        double backMiddle = frontTransfers; // maxmbt normally follows LB/LT.
+        double middle = launcherEnabled && input.feed ? TRANSFER_POWER : 0;
+
+        if (input.universalTransferForward && input.universalTransferReverse) {
+            // Conflicting stick buttons stop these servos unless a trigger takes priority.
+            frontMiddle = 0;
+            backMiddle = 0;
+            middle = 0;
+        } else if (launcherEnabled
+                && (input.universalTransferForward || input.universalTransferReverse)) {
+            double direction = input.universalTransferForward ? 1 : -1;
+            // Reuse the normal LB/RB latch power; X's feed power has the opposite sign.
+            double bumperTransfer = intakeTransferPower(intakeCommand(true, 0));
+            frontMiddle = direction * bumperTransfer;
+            backMiddle = direction * bumperTransfer;
+            middle = direction * TRANSFER_POWER;
+        }
+
+        // A pressed trigger owns the middle transfer paired with that intake.
+        // The trigger uses the same deadband as intakeCommand, including when a latch is on.
+        if (input.backTrigger > TRIGGER_DEADBAND) {
+            frontMiddle = backTransfers; // RT controls maxmft.
+        }
+        if (input.frontTrigger > TRIGGER_DEADBAND) {
+            backMiddle = frontTransfers; // LT controls maxmbt.
+        }
+
         GateCommand gates = stow ? GateCommand.STOW : deploy ? GateCommand.DEPLOY : GateCommand.NONE;
-        return new Output(front * INTAKE_POWER, back * INTAKE_POWER,
-                front * TRANSFER_POWER, back * TRANSFER_POWER,
-                launcherEnabled ? LAUNCHER_POWER : 0,
-                launcherEnabled && input.feed ? TRANSFER_POWER : 0, gates);
+        return new Output(front * INTAKE_POWER1, back * INTAKE_POWER,
+                frontTransfers, backTransfers, frontMiddle, backMiddle,
+                launcherEnabled ? LAUNCHER_TARGET_RPM : 0, middle, gates);
+    }
+
+    private static double intakeTransferPower(double intake) {
+        return Math.signum(intake) * TRANSFER_POWER;
     }
 
     private static double intakeCommand(boolean toggledOn, double trigger) {
         double override = Math.max(0, Math.min(1, trigger));
-        // Bumpers latch the former reverse direction. Triggers temporarily force the
-        // opposite direction without changing the latch, which resumes on release.
+        // Bumpers latch the intake. Triggers temporarily reverse it without changing
+        // the latch, which resumes on release.
         return override > TRIGGER_DEADBAND ? override : toggledOn ? -1 : 0;
     }
 }

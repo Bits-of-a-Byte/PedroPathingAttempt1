@@ -59,8 +59,12 @@ final class TeleOpDriveControls {
     }
 
     void reset(double heading) {
+        reset(heading, new Input());
+    }
+
+    void reset(double heading, Input heldInput) {
         fieldForwardHeading = heading;
-        previousButtons = 0;
+        previousButtons = buttonMask(heldInput);
         disableAssists();
         snapTimedOut = false;
         headingFeedback.reset();
@@ -73,12 +77,7 @@ final class TeleOpDriveControls {
 
     Command update(Input input, double heading, double linearSpeed, double angularSpeed,
                    double nowSeconds, boolean alreadyHolding) {
-        int buttons = (input.toggleHold ? HOLD_BUTTON : 0)
-                | (input.resetForward ? RESET_BUTTON : 0)
-                | (input.up ? UP_BUTTON : 0)
-                | (input.leftHeading ? LEFT_BUTTON : 0)
-                | (input.down ? DOWN_BUTTON : 0)
-                | (input.rightHeading ? RIGHT_BUTTON : 0);
+        int buttons = buttonMask(input);
         int pressed = buttons & ~previousButtons;
         previousButtons = buttons;
 
@@ -151,6 +150,15 @@ final class TeleOpDriveControls {
     boolean snapTimedOut() { return snapTimedOut; }
     double targetHeading() { return targetHeading; }
     double fieldForwardHeading() { return fieldForwardHeading; }
+
+    private static int buttonMask(Input input) {
+        return (input.toggleHold ? HOLD_BUTTON : 0)
+                | (input.resetForward ? RESET_BUTTON : 0)
+                | (input.up ? UP_BUTTON : 0)
+                | (input.leftHeading ? LEFT_BUTTON : 0)
+                | (input.down ? DOWN_BUTTON : 0)
+                | (input.rightHeading ? RIGHT_BUTTON : 0);
+    }
 
     private void snapTo(double heading, double nowSeconds) {
         targetHeading = normalize(heading);

@@ -201,6 +201,50 @@ public class TeleOpDriveControlsTest {
         assertEquals(0, command.powers.turn(), EPS);
     }
 
+    @Test
+    public void heldHoldAndSnapButtonsAtStartRequireReleaseAndFreshPress() {
+        TeleOpDriveControls.Input held = new TeleOpDriveControls.Input();
+        held.toggleHold = true;
+        held.leftHeading = true;
+        controls.reset(0, held);
+
+        TeleOpDriveControls.Command command = update(held, 0, 0);
+        assertEquals(TeleOpDriveControls.Mode.MANUAL, command.mode);
+        assertFalse(controls.holdEnabled());
+        assertEquals(0, command.powers.turn(), EPS);
+        assertEquals(TeleOpDriveControls.Mode.MANUAL, update(held, 0.2, 0.1).mode);
+
+        update(new TeleOpDriveControls.Input(), 0, 0.2);
+        assertEquals(TeleOpDriveControls.Mode.SNAP, update(held, 0, 0.3).mode);
+        assertTrue(controls.holdEnabled());
+    }
+
+    @Test
+    public void heldResetButtonDoesNotChangeForwardUntilFreshPress() {
+        TeleOpDriveControls.Input held = new TeleOpDriveControls.Input();
+        held.resetForward = true;
+        controls.reset(0.7, held);
+        update(held, 1.2, 0);
+        assertEquals(0.7, controls.fieldForwardHeading(), EPS);
+
+        update(new TeleOpDriveControls.Input(), 1.2, 0.1);
+        update(held, 1.2, 0.2);
+        assertEquals(1.2, controls.fieldForwardHeading(), EPS);
+    }
+
+    @Test
+    public void heldAssistButtonsDoNotBlockManualDrivingAfterStart() {
+        TeleOpDriveControls.Input held = new TeleOpDriveControls.Input();
+        held.toggleHold = true;
+        held.leftHeading = true;
+        held.forward = 1;
+        controls.reset(0, held);
+        TeleOpDriveControls.Command command = update(held, 0, 0);
+        assertEquals(TeleOpDriveControls.Mode.MANUAL, command.mode);
+        assertEquals(1, command.powers.forward(), EPS);
+        assertEquals(0, command.powers.turn(), EPS);
+    }
+
     private void enableHold() {
         TeleOpDriveControls.Input input = new TeleOpDriveControls.Input();
         input.toggleHold = true;

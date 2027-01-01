@@ -8,6 +8,7 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.pedro.GuardedLocalizer;
 
 /**
  * Standalone driver-assist TeleOp. The robot's position and facing direction at START
@@ -15,17 +16,22 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  */
 @TeleOp(name = "Field Centric Drive", group = "TeamCode")
 public class TeleOpFieldOrientatedDrive extends OpMode {
+    private static final double TELEMETRY_INTERVAL_SECONDS = 0.10;
+    private double nextTelemetryTime;
     private Follower follower;
     private TeleOpDriveControls controls;
     private TeleOpDriveControls.Command command;
     private String sensorFault;
     private final OperatorControls operatorControls = new OperatorControls();
     private OperatorHardware operatorHardware;
+    private FlowerServo flower;
 
     @Override
     public void init() {
+        nextTelemetryTime = 0;
         telemetry.setMsTransmissionInterval(100);
         operatorHardware = new OperatorHardware(hardwareMap);
+        flower = new FlowerServo(hardwareMap);
         follower = Constants.create(hardwareMap);
         follower.stop();
         follower.drivetrain.stop();
@@ -41,39 +47,79 @@ public class TeleOpFieldOrientatedDrive extends OpMode {
     @Override
     public void init_loop() {
         // Refresh telemetry without running a motor-control update before START.
-        follower.localizer.update();
+        try {
+            follower.localizer.update();
+            sensorFault = null;
+        } catch (GuardedLocalizer.Fault fault) {
+            sensorFault = fault.getMessage() + ": drivetrain stopped";
+        }
         showTelemetry(true);
     }
 
     @Override
     public void start() {
         resetRuntime();
+        nextTelemetryTime = 0;
         operatorControls.reset(readOperatorInput());
         operatorHardware.stop();
+        flower.start();
+        gamepad2.stopRumble();
         follower.setPose(Pose.zero());
-        controls.reset(0);
+        controls.reset(0, readDriveInput());
+        command = null;
         follower.manual(DrivePowers.zero());
     }
 
     @Override
     public void loop() {
+        // Send the flower target before other mechanism and drive work each loop.
+        flower.update(gamepad2.a, gamepad2.b, getRuntime());
         operatorHardware.apply(operatorControls.update(readOperatorInput()));
+        if (operatorHardware.consumeLauncherReadyNotification()) {
+            gamepad2.rumble(1.0, 1.0, 250);
+        }
+        try {
+            if (sensorFault != null) {
+                // Retry with the drive stopped; held assist buttons must be rearmed after recovery.
+                follower.localizer.update();
+                controls.reset(controls.fieldForwardHeading(), readDriveInput());
+            }
+            updateDrive();
+            sensorFault = null;
+        } catch (GuardedLocalizer.Fault fault) {
+            sensorFault = fault.getMessage() + ": drivetrain stopped";
+            command = null;
+            controls.reset(controls.fieldForwardHeading(), readDriveInput());
+            follower.stop();
+            follower.drivetrain.stop();
+        }
+        showTelemetry(false);
+    }
+
+    private void updateDrive() {
         Pose pose = follower.pose();
         double linearSpeed = follower.velocity().toVector2D().magnitude();
         double angularSpeed = follower.velocity().omega;
         if (!Double.isFinite(pose.x()) || !Double.isFinite(pose.y())
                 || !Double.isFinite(pose.heading()) || !Double.isFinite(linearSpeed)
                 || !Double.isFinite(angularSpeed)) {
-            sensorFault = "Invalid Pinpoint reading: drivetrain stopped";
-            controls.disableAssists();
-            follower.stop();
-            follower.drivetrain.stop();
-            follower.localizer.update();
-            showTelemetry(false);
-            return;
+            throw new GuardedLocalizer.Fault("Invalid Pinpoint reading", null);
         }
-        sensorFault = null;
+        command = controls.update(readDriveInput(), pose.heading(), linearSpeed, angularSpeed,
+                getRuntime(), follower.holding());
+        if (command.mode == TeleOpDriveControls.Mode.HOLD) {
+            if (!follower.holding()) {
+                // Capture once; recapturing each loop would let the target drift.
+                follower.hold(pose, true);
+            }
+        } else {
+            // Manual commands also cancel a previous position hold immediately.
+            follower.manual(command.powers);
+        }
+        follower.update();
+    }
 
+    private TeleOpDriveControls.Input readDriveInput() {
         TeleOpDriveControls.Input input = new TeleOpDriveControls.Input();
         // Pedro uses positive left strafe and counterclockwise turn.
         input.forward = -gamepad1.left_stick_y;
@@ -87,21 +133,7 @@ public class TeleOpFieldOrientatedDrive extends OpMode {
         input.leftHeading = gamepad1.dpad_left;
         input.down = gamepad1.dpad_down;
         input.rightHeading = gamepad1.dpad_right;
-
-        command = controls.update(input, pose.heading(), linearSpeed, angularSpeed,
-                getRuntime(), follower.holding());
-        if (command.mode == TeleOpDriveControls.Mode.HOLD) {
-            if (!follower.holding()) {
-                // Capture once; recapturing each loop would let the target drift.
-                follower.hold(pose, true);
-            }
-        } else {
-            // Manual commands also cancel a previous position hold immediately.
-            follower.manual(command.powers);
-        }
-
-        follower.update();
-        showTelemetry(false);
+        return input;
     }
 
     @Override
@@ -116,6 +148,7 @@ public class TeleOpFieldOrientatedDrive extends OpMode {
                 // Follower.stop changes mode; stop motors immediately without another update.
                 follower.drivetrain.stop();
             }
+            gamepad2.stopRumble();
         }
     }
 
@@ -127,6 +160,8 @@ public class TeleOpFieldOrientatedDrive extends OpMode {
         input.backTrigger = gamepad2.right_trigger;
         input.toggleLauncher = gamepad2.y;
         input.feed = gamepad2.x;
+        input.universalTransferForward = gamepad2.right_stick_button;
+        input.universalTransferReverse = gamepad2.left_stick_button;
         input.stopAll = gamepad2.b;
         input.deployGates = gamepad2.dpad_down;
         input.stowGates = gamepad2.dpad_up;
@@ -134,6 +169,13 @@ public class TeleOpFieldOrientatedDrive extends OpMode {
     }
 
     private void showTelemetry(boolean initializing) {
+        // Transmission throttling alone does not throttle the hardware reads below.
+        // Skip those reads and formatting between telemetry frames to keep control updates fast.
+        double now = getRuntime();
+        if (now < nextTelemetryTime) {
+            return;
+        }
+        nextTelemetryTime = now + TELEMETRY_INTERVAL_SECONDS;
         Pose pose = follower.pose();
         telemetry.addData("X / Y (in)", "%.2f / %.2f", pose.x(), pose.y());
         telemetry.addData("Heading (deg)", "%.1f", Math.toDegrees(pose.heading()));
@@ -156,10 +198,13 @@ public class TeleOpFieldOrientatedDrive extends OpMode {
             telemetry.addLine("Keep still during calibration; point field-forward before START.");
         }
         telemetry.addLine("Left stick: move | Right stick: turn | Right trigger: slow");
-        telemetry.addLine("A: toggle hold | B: cancel assists | Back/Share: reset field-forward");
+        telemetry.addLine("GP1 A: toggle hold | B: cancel assists | Back/Share: reset field-forward");
         telemetry.addLine("D-pad: snap heading | Right stick overrides snap");
         if (operatorHardware != null) {
             operatorHardware.addTelemetry(telemetry);
+        }
+        if (flower != null) {
+            flower.addTelemetry(telemetry);
         }
         telemetry.update();
     }

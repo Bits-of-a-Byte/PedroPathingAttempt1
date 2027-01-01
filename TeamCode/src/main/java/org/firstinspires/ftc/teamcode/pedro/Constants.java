@@ -63,9 +63,11 @@ public class Constants {
     });
 
     public static Follower create(HardwareMap h) {
+        PinpointLocalizer localizer = new PinpointLocalizer(h, localizerConfig);
+        Mecanum drivetrain = new Mecanum(h, drivetrainConfig);
         return new Follower(
-                new PinpointLocalizer(h, localizerConfig),
-                new Mecanum(h, drivetrainConfig),
+                new GuardedLocalizer(localizer, drivetrain::stop),
+                drivetrain,
                 new Foresight(foresightConfig)
         );
     }

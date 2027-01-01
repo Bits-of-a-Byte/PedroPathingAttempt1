@@ -68,8 +68,8 @@ public class OperatorControlsTest {
         OperatorControls.Input input = new OperatorControls.Input();
         input.frontTrigger = 0.6;
         OperatorControls.Output output = controls.update(input);
-        assertEquals(0.6 * OperatorControls.INTAKE_POWER, output.frontIntake, EPS);
-        assertEquals(0.6 * OperatorControls.TRANSFER_POWER, output.frontTransfers, EPS);
+        assertEquals(0.6 * OperatorControls.INTAKE_POWER1, output.frontIntake, EPS);
+        assertEquals(OperatorControls.TRANSFER_POWER, output.frontTransfers, EPS);
         assertEquals(0, output.backIntake, EPS);
         assertEquals(0, output.backTransfers, EPS);
         assertStopped(controls.update(new OperatorControls.Input()));
@@ -81,7 +81,7 @@ public class OperatorControlsTest {
         input.backTrigger = 0.5;
         OperatorControls.Output output = controls.update(input);
         assertEquals(0.5 * OperatorControls.INTAKE_POWER, output.backIntake, EPS);
-        assertEquals(0.5 * OperatorControls.TRANSFER_POWER, output.backTransfers, EPS);
+        assertEquals(OperatorControls.TRANSFER_POWER, output.backTransfers, EPS);
         assertEquals(0, output.frontIntake, EPS);
         assertStopped(controls.update(new OperatorControls.Input()));
     }
@@ -95,8 +95,8 @@ public class OperatorControlsTest {
         input = new OperatorControls.Input();
         input.frontTrigger = 0.7;
         OperatorControls.Output output = controls.update(input);
-        assertEquals(0.7 * OperatorControls.INTAKE_POWER, output.frontIntake, EPS);
-        assertEquals(0.7 * OperatorControls.TRANSFER_POWER, output.frontTransfers, EPS);
+        assertEquals(0.7 * OperatorControls.INTAKE_POWER1, output.frontIntake, EPS);
+        assertEquals(OperatorControls.TRANSFER_POWER, output.frontTransfers, EPS);
         assertBackReverse(output);
         output = controls.update(new OperatorControls.Input());
         assertFrontReverse(output);
@@ -112,7 +112,7 @@ public class OperatorControlsTest {
         input.backTrigger = 0.4;
         OperatorControls.Output output = controls.update(input);
         assertEquals(0.4 * OperatorControls.INTAKE_POWER, output.backIntake, EPS);
-        assertEquals(0.4 * OperatorControls.TRANSFER_POWER, output.backTransfers, EPS);
+        assertEquals(OperatorControls.TRANSFER_POWER, output.backTransfers, EPS);
         assertBackReverse(controls.update(new OperatorControls.Input()));
     }
 
@@ -122,27 +122,27 @@ public class OperatorControlsTest {
         input.frontTrigger = 1;
         controls.update(input);
         input.frontBumper = true;
-        assertEquals(OperatorControls.INTAKE_POWER, controls.update(input).frontIntake, EPS);
+        assertEquals(OperatorControls.INTAKE_POWER1, controls.update(input).frontIntake, EPS);
         input.frontBumper = false;
         controls.update(input);
         assertFrontReverse(controls.update(new OperatorControls.Input()));
 
         input.frontBumper = true;
-        assertEquals(OperatorControls.INTAKE_POWER, controls.update(input).frontIntake, EPS);
+        assertEquals(OperatorControls.INTAKE_POWER1, controls.update(input).frontIntake, EPS);
         assertStopped(controls.update(new OperatorControls.Input()));
     }
 
     @Test
-    public void launcherTogglesOncePerPressAndFeedStopsOnRelease() {
+    public void launcherTogglesTargetRpmOncePerPressAndFeedStopsOnRelease() {
         OperatorControls.Input input = new OperatorControls.Input();
         input.toggleLauncher = true;
-        assertEquals(OperatorControls.LAUNCHER_POWER, controls.update(input).launcher, EPS);
+        assertEquals(OperatorControls.LAUNCHER_TARGET_RPM, controls.update(input).launcherRpm, EPS);
         input.feed = true;
         OperatorControls.Output feeding = controls.update(input);
-        assertEquals(OperatorControls.LAUNCHER_POWER, feeding.launcher, EPS);
+        assertEquals(OperatorControls.LAUNCHER_TARGET_RPM, feeding.launcherRpm, EPS);
         assertEquals(OperatorControls.TRANSFER_POWER, feeding.middleTransfer, EPS);
         OperatorControls.Output released = controls.update(new OperatorControls.Input());
-        assertEquals(OperatorControls.LAUNCHER_POWER, released.launcher, EPS);
+        assertEquals(OperatorControls.LAUNCHER_TARGET_RPM, released.launcherRpm, EPS);
         assertEquals(0, released.middleTransfer, EPS);
         input.feed = false;
         assertStopped(controls.update(input));
@@ -180,6 +180,72 @@ public class OperatorControlsTest {
         OperatorControls.Input freshPress = new OperatorControls.Input();
         freshPress.frontBumper = true;
         assertFrontReverse(controls.update(freshPress));
+    }
+
+    @Test
+    public void frontTriggerOverridesStickButtonsAndReturnsControlOnRelease() {
+        OperatorControls.Input input = new OperatorControls.Input();
+        input.toggleLauncher = true;
+        input.universalTransferForward = true;
+        input.frontTrigger = 0.5;
+
+        OperatorControls.Output output = controls.update(input);
+        assertEquals(0.5 * OperatorControls.INTAKE_POWER1, output.frontIntake, EPS);
+        assertEquals(1, output.frontTransfers, EPS);
+        assertEquals(1, output.backMiddleTransfer, EPS);
+        assertEquals(-1, output.frontMiddleTransfer, EPS);
+        assertEquals(1, output.middleTransfer, EPS);
+
+        input.frontTrigger = 0;
+        output = controls.update(input);
+        assertEquals(-1, output.backMiddleTransfer, EPS);
+        assertEquals(-1, output.frontMiddleTransfer, EPS);
+
+        input.frontTrigger = 0.03; // Below the intake deadband, the stick still wins.
+        assertEquals(-1, controls.update(input).backMiddleTransfer, EPS);
+    }
+
+    @Test
+    public void backTriggerOverridesStickButtonsAndStopStillWins() {
+        OperatorControls.Input input = new OperatorControls.Input();
+        input.toggleLauncher = true;
+        input.backBumper = true;
+        input.backTrigger = 0.5;
+        input.universalTransferForward = true;
+
+        OperatorControls.Output output = controls.update(input);
+        assertEquals(0.5 * OperatorControls.INTAKE_POWER, output.backIntake, EPS);
+        assertEquals(1, output.backTransfers, EPS);
+        assertEquals(1, output.frontMiddleTransfer, EPS);
+        assertEquals(-1, output.backMiddleTransfer, EPS);
+        assertEquals(1, output.middleTransfer, EPS);
+
+        input.backTrigger = 0;
+        output = controls.update(input);
+        assertBackReverse(output); // The bumper latch resumes after trigger release.
+        assertEquals(-1, output.frontMiddleTransfer, EPS);
+
+        input.backTrigger = 0.5;
+        input.stopAll = true;
+        output = controls.update(input);
+        assertStopped(output);
+        assertEquals(0, output.frontMiddleTransfer, EPS);
+        assertEquals(0, output.backMiddleTransfer, EPS);
+    }
+
+    @Test
+    public void bothTriggersKeepTheirPairsWhenBothStickButtonsArePressedWithLauncherOff() {
+        OperatorControls.Input input = new OperatorControls.Input();
+        input.frontTrigger = 1;
+        input.backTrigger = 1;
+        input.universalTransferForward = true;
+        input.universalTransferReverse = true;
+
+        OperatorControls.Output output = controls.update(input);
+        assertEquals(1, output.frontMiddleTransfer, EPS);
+        assertEquals(1, output.backMiddleTransfer, EPS);
+        assertEquals(0, output.middleTransfer, EPS);
+        assertEquals(0, output.launcherRpm, EPS);
     }
 
     @Test
@@ -246,7 +312,7 @@ public class OperatorControlsTest {
     }
 
     private static void assertFrontReverse(OperatorControls.Output output) {
-        assertEquals(-OperatorControls.INTAKE_POWER, output.frontIntake, EPS);
+        assertEquals(-OperatorControls.INTAKE_POWER1, output.frontIntake, EPS);
         assertEquals(-OperatorControls.TRANSFER_POWER, output.frontTransfers, EPS);
     }
 
@@ -260,7 +326,7 @@ public class OperatorControlsTest {
         assertEquals(0, output.backIntake, EPS);
         assertEquals(0, output.frontTransfers, EPS);
         assertEquals(0, output.backTransfers, EPS);
-        assertEquals(0, output.launcher, EPS);
+        assertEquals(0, output.launcherRpm, EPS);
         assertEquals(0, output.middleTransfer, EPS);
     }
 }
